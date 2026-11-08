@@ -103,10 +103,10 @@
       "updated": "20261028T184656Z"
     },
     "0022600256": {
-      "fingerprint": "3d8e57c9ec0fd6494ae63a22f1bf6ec3ee816d76bab08e2dd81fed1d8788e3a5",
-      "sequence": 0,
+      "fingerprint": "ce581378fe2b3545842cc8022806bab4d877268b8b1b1fe34f1af350b54fe4f1",
+      "sequence": 1,
       "uid": "lal-2026-27-20261117T2200-cha@user-calendar.example",
-      "updated": "20261028T184656Z"
+      "updated": "20261108T061437Z"
     },
     "0022600268": {
       "fingerprint": "5b3afaa38a0c57cea970d811130b8fba923ecdcf044b04e7820e5d63453d2b43",
@@ -223,10 +223,10 @@
       "updated": "20261028T184656Z"
     },
     "0022600569": {
-      "fingerprint": "98c14eccdb8cddb4c702581a9ec4d824ebab1f4aef27322af5673d66554de1b2",
-      "sequence": 0,
+      "fingerprint": "e042149260d7db4c7c1adc4e86c50f494a19f1ac1d4274a228bd8d07cd5c3080",
+      "sequence": 1,
       "uid": "lal-2026-27-20270111T2200-lac@user-calendar.example",
-      "updated": "20261028T184656Z"
+      "updated": "20261108T061437Z"
     },
     "0022600584": {
       "fingerprint": "823a724064a1d78020037700c9370c349413d8f265295d5784309f306c67a736",
