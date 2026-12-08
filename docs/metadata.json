@@ -479,6 +479,18 @@
       "sequence": 0,
       "uid": "lal-2026-27-20270411T2030-phx@user-calendar.example",
       "updated": "20261028T184656Z"
+    },
+    "0022601210": {
+      "fingerprint": "8cf17886944d029fe474c7d020bb47022a8519c21acaea6e9fc1b82e73c7af44",
+      "sequence": 0,
+      "uid": "nba-lal-0022601210@lakers-cn-calendar.example",
+      "updated": "20261208T145300Z"
+    },
+    "0022601224": {
+      "fingerprint": "38995dfda5e3007f4d86e68ce5809d29c8e09501e1e94935c9f39e5990a0f030",
+      "sequence": 0,
+      "uid": "nba-lal-0022601224@lakers-cn-calendar.example",
+      "updated": "20261208T145300Z"
     }
   },
   "schema": 1,
