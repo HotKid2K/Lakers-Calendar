@@ -6,7 +6,6 @@ when an upcoming season has a reasonably complete published schedule.
 """
 import hashlib
 import json
-import os
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 from urllib.error import HTTPError, URLError
@@ -21,6 +20,11 @@ LOCAL_TZ = ZoneInfo('Asia/Shanghai')
 LAKERS_ID = '1610612747'
 MIN_SEASON = 2026
 MIN_GAMES = 50
+
+
+class ScheduleUnavailable(RuntimeError):
+    """A missing or suspicious upstream schedule; retain the previous snapshot."""
+
 FEEDS = (
     'https://cdn.nba.com/static/json/staticData/scheduleLeagueV2_1.json',
     'https://cdn.nba.com/static/json/staticData/scheduleLeagueV2.json',
@@ -152,6 +156,10 @@ def is_valid_game(game):
     label = str(game.get('gameLabel') or '').lower()
     if 'preseason' in label or str(game.get('gameId', '')).startswith('001'):
         return False
+    opponent = (game.get('awayTeam') if is_lakers(game.get('homeTeam') or {})
+                else game.get('homeTeam')) or {}
+    if str(opponent.get('teamTricode') or '').upper() not in TEAM_NAMES or is_lakers(opponent):
+        return False
     return bool(parse_utc(game.get('gameDateTimeUTC')))
 
 
@@ -163,8 +171,11 @@ def extract_games(payload):
     return season, list(unique.values())
 
 
-def get_candidates():
+def get_candidates(previous_state=None):
     candidates = []
+    previous_state = previous_state or {}
+    previous_year = season_start_year(previous_state.get('season'))
+    previous_ids = set(previous_state.get('events', {}))
     for url in FEEDS:
         request = Request(url, headers={
             'User-Agent': 'Mozilla/5.0 (compatible; LakersChineseCalendar/1.0)',
@@ -177,15 +188,18 @@ def get_candidates():
                 obj = json.load(response)
             season, games = extract_games(obj)
             year = season_start_year(season)
+            if year < previous_year or (year == previous_year and not previous_ids.issubset({str(g['gameId']) for g in games})):
+                print(f'忽略旧赛季或缺少已发布赛事的数据：{url}，{season}，{len(games)}场')
+                continue
             if year >= MIN_SEASON and len(games) >= MIN_GAMES:
                 candidates.append((year, len(games), season, games, url))
                 print(f'数据源可用：{url}，{season}，湖人{len(games)}场')
             else:
                 print(f'忽略赛季不匹配或不足{MIN_GAMES}场的数据：{url}，{season}，{len(games)}场')
-        except (HTTPError, URLError, TimeoutError, ValueError, json.JSONDecodeError) as exc:
+        except (HTTPError, URLError, TimeoutError, ValueError) as exc:
             print(f'下载数据失败：{url}：{exc}')
     if not candidates:
-        raise RuntimeError('没有取得有效的 NBA 赛程，保留上一次已发布的文件。')
+        raise ScheduleUnavailable('没有取得有效的 NBA 赛程，保留上一次已发布的文件。')
     _, _, season, games, source = max(candidates, key=lambda x: (x[0], x[1]))
     return season, games, source
 
@@ -284,10 +298,10 @@ def build_calendar(games, season, previous_state=None, seeds=None, now=None):
         desc = (f'{phase}｜湖人{side}\n'
                 f'北京时间：{local:%m月%d日 %H:%M}\n'
                 '具体赛程以联盟公告为准。')
-        venue = chinese_arena(game.get('arenaName'))
+        venue = chinese_arena(game.get('arenaName')) or '比赛场馆待确认'
         link = f'https://www.nba.com/game/{gid}'
         status_text = str(game.get('gameStatusText') or '').lower()
-        status = 'CANCELLED' if ('cancel' in status_text or 'postpon' in status_text) else 'CONFIRMED'
+        status = 'CANCELLED' if 'cancel' in status_text else ('TENTATIVE' if 'postpon' in status_text else 'CONFIRMED')
         fingerprint_data = {'start': stamp(start), 'summary': summary, 'desc': desc,
                             'venue': venue, 'status': status, 'link': link}
         fingerprint = hashlib.sha256(json.dumps(fingerprint_data, ensure_ascii=False, sort_keys=True).encode()).hexdigest()
@@ -314,7 +328,7 @@ def build_calendar(games, season, previous_state=None, seeds=None, now=None):
                   'TRIGGER:-PT30M', 'END:VALARM', 'END:VEVENT']
         events.extend(props)
     if len(new_events) < MIN_GAMES:
-        raise RuntimeError(f'有效赛事仅{len(new_events)}场，已拒绝覆盖原有日历。')
+        raise ScheduleUnavailable(f'有效赛事仅{len(new_events)}场，已拒绝覆盖原有日历。')
     lines = [
         'BEGIN:VCALENDAR', 'VERSION:2.0', 'PRODID:-//湖人中文赛程//自动更新//ZH-CN',
         'CALSCALE:GREGORIAN', 'METHOD:PUBLISH',
@@ -332,7 +346,7 @@ def update():
     DOCS.mkdir(parents=True, exist_ok=True)
     previous = json.loads(STATE_PATH.read_text(encoding='utf-8')) if STATE_PATH.exists() else {}
     seeds = read_seed_events(ICS_PATH) if not previous else []
-    season, games, source = get_candidates()
+    season, games, source = get_candidates(previous)
     ical, state = build_calendar(games, season, previous, seeds)
     current_ical = ICS_PATH.read_bytes() if ICS_PATH.exists() else b''
     state_text = json.dumps(state, indent=2, ensure_ascii=False, sort_keys=True) + '\n'
@@ -348,9 +362,9 @@ def update():
 if __name__ == '__main__':
     try:
         update()
-    except Exception as exc:
+    except ScheduleUnavailable as exc:
         # Keep publishing the bundled/previous successful snapshot if the NBA CDN fails.
         if ICS_PATH.exists() and ICS_PATH.stat().st_size > 5000:
-            print(f'警告：{exc}；本轮保留并发布上一次成功的赛程。')
+            print(f'::warning::{exc}；本轮保留并发布上一次成功的赛程。')
         else:
             raise

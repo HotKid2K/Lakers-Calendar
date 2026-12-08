@@ -87,13 +87,46 @@ class CalendarTests(unittest.TestCase):
         self.assertGreaterEqual(content.count(b'BEGIN:VEVENT'), 50)
         self.assertNotIn(b'DTEND:', content)
         self.assertIn('SUMMARY:湖人VS'.encode('utf-8'), content)
-        seeds = mod.read_seed_events(bundled)
-        self.assertEqual(len(seeds), 80)
-        self.assertEqual(content.count('LOCATION:'.encode('utf-8')), 80)
-        self.assertIn('LOCATION:直觉巨蛋'.encode('utf-8'), content)
-        self.assertIn('LOCATION:加密网竞技场'.encode('utf-8'), content)
+        state = json.loads(bundled.with_name('metadata.json').read_text(encoding='utf-8'))
+        import re
+        unfolded = re.sub(r'\r?\n[ \t]', '', content.decode('utf-8'))
+        events = re.findall(r'BEGIN:VEVENT\r?\n(.*?)\r?\nEND:VEVENT', unfolded, re.S)
+        self.assertEqual(len(events), len(state['events']))
+        self.assertTrue(all(len(line) <= 75 for line in content.splitlines()))
+        found = {}
+        for event in events:
+            uid = re.search(r'^UID:(.+)$', event, re.M).group(1).strip()
+            gid = re.search(r'^URL:https://www.nba.com/game/(.+)$', event, re.M).group(1).strip()
+            self.assertNotIn(gid, found)
+            found[gid] = uid
+            self.assertRegex(event, r'SUMMARY:湖人VS[^\r\n]+')
+            self.assertRegex(event, r'LOCATION:[^\r\n]+')
+        self.assertEqual(len(set(found.values())), len(found))
+        self.assertEqual(found, {gid: item['uid'] for gid, item in state['events'].items()})
         self.assertNotIn(b'Intuit Dome', content)
-        self.assertEqual(sum(bool(s['home']) for s in seeds), 40)
+
+    def test_unknown_opponent_excluded(self):
+        g = game()
+        g['homeTeam'] = {'teamTricode': 'TBD'}
+        self.assertFalse(mod.is_valid_game(g))
+
+    def test_candidate_does_not_drop_existing_events_or_roll_back(self):
+        from unittest.mock import patch
+        fixtures = [game(f'002260{i:04d}') for i in range(1, 83)]
+        previous = {'season': '2026-27', 'events': {g['gameId']: {} for g in fixtures}}
+        def payload(season, games):
+            return {'leagueSchedule': {'seasonYear': season, 'gameDates': [{'games': games}]}}
+        with patch.object(mod, 'urlopen'), patch.object(mod.json, 'load', side_effect=[
+                payload('2026-27', fixtures[:60]), payload('2025-26', fixtures)]):
+            with self.assertRaises(mod.ScheduleUnavailable):
+                mod.get_candidates(previous)
+        with patch.object(mod, 'urlopen'), patch.object(mod.json, 'load', side_effect=[
+                payload('2026-27', fixtures), payload('2026-27', fixtures[:60])]):
+            season, games, _ = mod.get_candidates(previous)
+            self.assertEqual((season, len(games)), ('2026-27', 82))
+        with patch.object(mod, 'urlopen'), patch.object(mod.json, 'load', side_effect=[
+                payload('2027-28', fixtures), payload('2026-27', fixtures)]):
+            self.assertEqual(mod.get_candidates(previous)[0], '2027-28')
 
 
 
